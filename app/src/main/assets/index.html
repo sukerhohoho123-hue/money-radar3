@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Money Radar v4 · 스캘핑 레이더 & 네이버증권 실시간</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #1b2434;
+      --border: #253247;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --up: #f04452;
+      --up-bg: rgba(240, 68, 82, 0.14);
+      --down: #3182f6;
+      --down-bg: rgba(49, 130, 246, 0.14);
+      --accent: #03c75a;
+      --blue: #38bdf8;
+      --warn: #f59e0b;
+      --scalp: #f97316;
+    }
+    [data-theme="light"] {
+      --bg: #f3f6fa;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --up: #e11d48;
+      --up-bg: rgba(225, 29, 72, 0.1);
+      --down: #2563eb;
+      --down-bg: rgba(37, 99, 235, 0.1);
+      --accent: #03a94d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    header {
+      position: sticky; top: 0; z-index: 50;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; letter-spacing: -0.3px; }
+    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+    .status-badge {
+      font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+      background: rgba(3, 199, 90, 0.14); color: var(--accent); border: 1px solid rgba(3, 199, 90, 0.4);
+    }
+    .status-badge.err {
+      background: rgba(245, 158, 11, 0.15); color: var(--warn); border-color: rgba(245, 158, 11, 0.4);
+    }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+    .clock { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
+    button.btn, a.btn {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
+    }
+    button.btn:hover, a.btn:hover { border-color: var(--accent); color: var(--accent); }
+    button.btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.btn.warn-active { background: var(--scalp); color: #fff; border-color: var(--scalp); }
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    nav.tabs {
+      display: flex; gap: 6px; padding: 12px 20px; overflow-x: auto;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      background: transparent; color: var(--muted); border: 1px solid transparent;
+      padding: 8px 14px; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 700;
+      white-space: nowrap; transition: all 0.15s;
+    }
+    .tab-btn:hover { color: var(--text); background: var(--surface-2); }
+    .tab-btn.active { background: var(--accent); color: #fff; }
+    .tab-btn.scalp-tab.active { background: var(--scalp); color: #fff; }
+    .tab-num { opacity: 0.75; font-size: 12px; margin-right: 4px; }
+
+    main { max-width: 1440px; margin: 0 auto; padding: 12px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .toolbar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      margin-bottom: 16px; background: var(--surface); padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border);
+    }
+    .toolbar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; user-select: none; }
+    input[type="text"], select {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 10px; border-radius: 8px; font-size: 13px; outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+    .card-title { font-size: 16px; font-weight: 800; }
+    .up { color: var(--up); }
+    .down { color: var(--down); }
+    .badge {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+    }
+    .badge-up { background: var(--up-bg); color: var(--up); }
+    .badge-down { background: var(--down-bg); color: var(--down); }
+    .badge-vi { background: #7c2d12; color: #fdba74; }
+    .badge-hot { background: #991b1b; color: #fecaca; }
+    .badge-surge { background: rgba(249, 115, 22, 0.22); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.45); }
+    .badge-mkt { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+
+    .theme-strip {
+      display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 16px;
+    }
+    .theme-pill {
+      flex: 0 0 auto; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 12px; text-decoration: none; color: var(--text);
+      font-size: 13px; display: flex; align-items: center; gap: 8px; transition: border-color 0.15s;
+    }
+    .theme-pill:hover { border-color: var(--accent); }
+
+    .stock-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 10px; border-radius: 8px; cursor: pointer; transition: background 0.12s;
+      border-bottom: 1px solid var(--border);
+    }
+    .stock-row:last-child { border-bottom: none; }
+    .stock-row:hover { background: var(--surface-2); }
+    .stock-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .stock-meta { font-size: 12px; color: var(--muted); }
+    .stock-nums { text-align: right; font-variant-numeric: tabular-nums; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 700; background: var(--surface-2); white-space: nowrap; }
+    th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover { background: var(--surface-2); }
+    tr.surge-row { background: rgba(249, 115, 22, 0.08); }
+
+    .signal-log {
+      max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+    }
+    .signal-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 7px 10px; border-radius: 8px; background: var(--surface-2);
+      border-left: 3px solid var(--scalp); font-size: 13px; cursor: pointer;
+    }
+    .signal-item:hover { filter: brightness(1.08); }
+
+    .pagination {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+    }
+
+    #treemap { width: 100%; height: 540px; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+    .cal-cell {
+      min-height: 105px; background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 4px; cursor: pointer;
+    }
+    .cal-cell:hover { border-color: var(--accent); }
+    .cal-day { font-size: 12px; font-weight: 800; color: var(--muted); }
+    .cal-note { font-size: 11px; padding: 2px 5px; border-radius: 4px; background: var(--up-bg); color: var(--up); margin-top: auto; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);
+      display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      width: 100%; max-width: 460px; padding: 20px;
+    }
+    .bar-track { height: 12px; background: var(--surface-2); border-radius: 999px; overflow: hidden; display: flex; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>MONEY RADAR</span>
+      <span id="modeBadge" class="status-badge">네이버증권 연결 중...</span>
+    </div>
+    <div class="header-right">
+      <span id="lastUpdated" class="clock">갱신 대기</span>
+      <button class="btn" id="refreshBtn">지금 갱신</button>
+      <button class="btn" id="themeBtn">라이트 모드</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="sectors"><span class="tab-num">01</span>주도섹터</button>
+    <button class="tab-btn" data-tab="market"><span class="tab-num">02</span>시장종합</button>
+    <button class="tab-btn" data-tab="heatmap"><span class="tab-num">03</span>증시지도</button>
+    <button class="tab-btn" data-tab="supply"><span class="tab-num">04</span>수급</button>
+    <button class="tab-btn" data-tab="calendar"><span class="tab-num">05</span>증시캘린더</button>
+    <button class="tab-btn" data-tab="ranking"><span class="tab-num">06</span>순위검색</button>
+    <button class="tab-btn" data-tab="allstocks"><span class="tab-num">07</span>전체종목</button>
+    <button class="tab-btn scalp-tab" data-tab="scalping"><span class="tab-num">08</span>⚡스캘핑 레이더</button>
+  </nav>
+
+  <main>
+    <!-- 01. 주도섹터 -->
+    <section id="tab-sectors" class="panel active">
+      <div style="margin-bottom:8px; font-size:13px; font-weight:700; color:var(--muted);">🔥 네이버증권 실시간 상위 테마 (클릭 시 이동)</div>
+      <div id="themeStrip" class="theme-strip"></div>
+
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <label class="chk"><input type="checkbox" id="filter4Pct" /> 상승률 4% 이상 종목만 보기</label>
+        </div>
+        <div class="toolbar-group">
+          <button class="btn active" id="sortSectorAmt">거래대금순</button>
+          <button class="btn" id="sortSectorRate">등락률순</button>
+        </div>
+      </div>
+      <div id="sectorGrid" class="grid-3"></div>
+    </section>
+
+    <!-- 02. 시장종합 -->
+    <section id="tab-market" class="panel">
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">KOSPI</span>
+            <span id="kospiStatus" class="stock-meta">-</span>
+          </div>
+          <div style="display:flex; align-items:baseline; gap:12px;">
+            <span id="kospiVal" style="font-size:28px; font-weight:800;">-</span>
+            <span id="kospiRate" style="font-size:16px; font-weight:800;">-</span>
+          </div>
+          <canvas id="kospiChart" height="120" style="margin-top:12px;"></canvas>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">KOSDAQ</span>
+            <span id="kosdaqStatus" class="stock-meta">-</span>
+          </div>
+          <div style="display:flex; align-items:baseline; gap:12px;">
+            <span id="kosdaqVal" style="font-size:28px; font-weight:800;">-</span>
+            <span id="kosdaqRate" style="font-size:16px; font-weight:800;">-</span>
+          </div>
+          <canvas id="kosdaqChart" height="120" style="margin-top:12px;"></canvas>
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-bottom:16px;" id="macroCards"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">금일 코스피+코스닥 등락 종목 수</span>
+          <span id="breadthText" class="stock-meta">불러오는 중...</span>
+        </div>
+        <div class="bar-track" id="breadthBar"></div>
+      </div>
+    </section>
+
+    <!-- 03. 증시지도 -->
+    <section id="tab-heatmap" class="panel">
+      <div class="grid-2" >
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">업종별 증시지도 (크기=거래대금 · 색=등락률)</span>
+            <span class="stock-meta">종목 클릭 시 상세 정보 및 네이버증권 이동</span>
+          </div>
+          <div id="treemap"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">실시간 상승 섹터 순위</span></div>
+          <div id="heatmapSectorRank"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04. 수급 -->
+    <section id="tab-supply" class="panel">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button class="btn active" data-sup="KOSPI">코스피</button>
+          <button class="btn" data-sup="KOSDAQ">코스닥</button>
+          <button class="btn" data-sup="FUTURES">선물</button>
+        </div>
+        <span class="stock-meta">네이버증권 일별 투자자 순매수 동향 (단위: 억원)</span>
+      </div>
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header"><span class="card-title">최근 10거래일 개인·외국인·기관 순매수 추이</span></div>
+        <canvas id="supplyChart" height="110"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-title">일별 수급 상세</span></div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>일자</th><th>시장</th><th>개인 (억)</th><th>외국인 (억)</th><th>기관 (억)</th></tr></thead>
+            <tbody id="supplyTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05. 증시캘린더 -->
+    <section id="tab-calendar" class="panel">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <span class="card-title" id="calMonthTitle">증시 캘린더</span>
+        </div>
+        <div class="toolbar-group">
+          <span class="stock-meta">날짜를 클릭해 그날의 주도섹터를 기록하세요 (브라우저 자동 저장)</span>
+        </div>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+    </section>
+
+    <!-- 06. 순위검색 -->
+    <section id="tab-ranking" class="panel">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button class="btn active" data-ranktype="amount">거래대금순</button>
+          <button class="btn" data-ranktype="up">상승률순</button>
+          <button class="btn" data-ranktype="down">하락률순</button>
+        </div>
+        <div class="toolbar-group">
+          <select id="rankMarket">
+            <option value="ALL">전체 시장</option>
+            <option value="KOSPI">코스피</option>
+            <option value="KOSDAQ">코스닥</option>
+          </select>
+          <label class="chk"><input type="checkbox" id="includeEtf" checked /> ETF·ETN 포함</label>
+          <input type="text" id="rankSearch" placeholder="종목명/코드 검색..." />
+        </div>
+      </div>
+      <div class="card" style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>순위</th>
+              <th>종목명</th>
+              <th>시장</th>
+              <th>분류 업종</th>
+              <th>현재가</th>
+              <th>등락률</th>
+              <th>거래대금</th>
+              <th>상태</th>
+            </tr>
+          </thead>
+          <tbody id="rankingBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 07. 전체종목 -->
+    <section id="tab-allstocks" class="panel">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button class="btn active" data-allmkt="ALL">전체</button>
+          <button class="btn" data-allmkt="KOSPI">코스피</button>
+          <button class="btn" data-allmkt="KOSDAQ">코스닥</button>
+          <select id="allTrendFilter">
+            <option value="ALL">등락 전체</option>
+            <option value="UP">상승 종목만</option>
+            <option value="UP4">4% 이상 급등</option>
+            <option value="DOWN">하락 종목만</option>
+          </select>
+          <select id="allSort">
+            <option value="cap">시가총액순</option>
+            <option value="amount">거래대금순</option>
+            <option value="up">상승률순</option>
+            <option value="down">하락률순</option>
+            <option value="volume">거래량순</option>
+            <option value="name">종목명순</option>
+          </select>
+        </div>
+        <div class="toolbar-group">
+          <input type="text" id="allSearch" placeholder="전종목 이름·코드 검색 (예: 삼성, 005930)" style="width:240px;" />
+          <button class="btn" id="allRefreshBtn">전종목 새로고침</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <span class="card-title">코스피 · 코스닥 상장 전체 종목</span>
+            <span id="allSummary" class="stock-meta" style="margin-left:10px;">탭을 열면 네이버증권에서 전체 종목을 불러옵니다...</span>
+          </div>
+          <span id="allUpdatedAt" class="stock-meta">-</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>종목명</th>
+                <th>시장</th>
+                <th>현재가</th>
+                <th>전일대비</th>
+                <th>등락률</th>
+                <th>거래대금</th>
+                <th>거래량</th>
+                <th>시가총액</th>
+              </tr>
+            </thead>
+            <tbody id="allStocksBody">
+              <tr><td colspan="9" style="text-align:center; padding:30px; color:var(--muted);">전체 종목을 불러오는 중입니다 (최초 2~4초 소요)...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination">
+          <span id="allPageInfo" class="stock-meta">-</span>
+          <div class="toolbar-group">
+            <button class="btn" id="allPrevBtn">◀ 이전</button>
+            <button class="btn" id="allNextBtn">다음 ▶</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08. 스캘핑 레이더 -->
+    <section id="tab-scalping" class="panel">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <span style="font-size:13px; font-weight:700;">포착 기준:</span>
+          <select id="scalpDeltaRate">
+            <option value="0.3">12초 등락 +0.3% 이상</option>
+            <option value="0.5" selected>12초 등락 +0.5% 이상</option>
+            <option value="1.0">12초 등락 +1.0% 이상</option>
+            <option value="2.0">12초 등락 +2.0% 이상</option>
+          </select>
+          <select id="scalpDeltaAmt">
+            <option value="5">12초 유입 +5억 이상</option>
+            <option value="10" selected>12초 유입 +10억 이상</option>
+            <option value="30">12초 유입 +30억 이상</option>
+            <option value="50">12초 유입 +50억 이상</option>
+          </select>
+          <label class="chk"><input type="checkbox" id="scalpExcludeEtf" checked /> ETF·ETN 제외</label>
+          <label class="chk"><input type="checkbox" id="scalpOnlySignals" /> 포착·VI 종목만 보기</label>
+        </div>
+        <div class="toolbar-group">
+          <button class="btn" id="soundToggleBtn">🔕 소리 알림 꺼짐</button>
+          <button class="btn" id="soundTestBtn">알림음 테스트</button>
+          <button class="btn" id="clearSignalsBtn">로그 비우기</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <span class="card-title">⚡ 실시간 포착 시그널 로그</span>
+          <span id="scalpTickStatus" class="stock-meta">기준 데이터 수집 중 (12초 뒤부터 순간 변동 포착 시작)</span>
+        </div>
+        <div id="signalLog" class="signal-log">
+          <div class="stock-meta" style="padding:8px 0;">장중 12초 간격으로 순간 급등(Δ%) 또는 거래대금 폭증(Δ억) 종목이 포착되면 여기에 기록되고 알림음이 울립니다.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">🎯 스캘핑 레이더 (순간 급등 · 수급 유입 · VI 근접)</span>
+          <span class="stock-meta">종목 클릭 시 네이버증권 호가·차트 바로가기</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>순위</th>
+                <th>종목명</th>
+                <th>업종</th>
+                <th>현재가</th>
+                <th>등락률</th>
+                <th>순간 등락 (Δ%)</th>
+                <th>순간 유입 (Δ억)</th>
+                <th>누적 거래대금</th>
+                <th>스캘핑 신호 / VI</th>
+              </tr>
+            </thead>
+            <tbody id="scalpBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 종목 상세 모달 -->
+  <div id="stockModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="card-header">
+        <div>
+          <div id="mName" class="card-title">종목명</div>
+          <div id="mMeta" class="stock-meta">코드 · 업종</div>
+        </div>
+        <button class="btn" id="closeModal">닫기</button>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:baseline; margin:14px 0;">
+        <div id="mPrice" style="font-size:26px; font-weight:800;">0원</div>
+        <div id="mChange" style="font-size:18px; font-weight:800;">0.00%</div>
+      </div>
+      <div id="mDetails" style="font-size:13px; color:var(--muted); display:grid; gap:8px; border-top:1px solid var(--border); padding-top:12px; margin-bottom:16px;"></div>
+      <a id="mNaverLink" class="btn active" href="#" target="_blank" rel="noopener noreferrer" style="width:100%; justify-content:center;">
+        네이버증권 차트 · 뉴스 · 호가 바로가기 ↗
+      </a>
+    </div>
+  </div>
+
+  <script>
+    let snapshot = { stocks: [], themes: [], macros: [], kospi: {}, kosdaq: {}, breadth: { up: 0, steady: 0, down: 0 } };
+    let allStocksData = { loaded: false, loading: false, stocks: [], kospiCount: 0, kosdaqCount: 0, updatedAt: "-" };
+    let sectorSort = "amount";
+    let rankType = "amount";
+    let activeSupplyMarket = "KOSPI";
+
+    // 전체종목 상태
+    let allMarketFilter = "ALL";
+    let allCurrentPage = 1;
+    const ALL_PAGE_SIZE = 100;
+
+    // 스캘핑 레이더 상태
+    let prevStockMap = {};
+    let scalpItems = [];
+    let signalLogs = [];
+    let soundEnabled = false;
+    let tickCount = 0;
+
+    const kospiHistory = { labels: [], data: [] };
+    const kosdaqHistory = { labels: [], data: [] };
+    let kospiChartObj = null;
+    let kosdaqChartObj = null;
+    let supplyChartObj = null;
+
+    function fmtNum(n) { return Number(n || 0).toLocaleString("ko-KR"); }
+    function fmtRate(r) { const v = Number(r || 0); return (v > 0 ? "+" : "") + v.toFixed(2) + "%"; }
+
+    // Web Audio API 비프음 (외부 파일 불필요)
+    function playAlertBeep() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.08);
+        gain.gain.setValueAtTime(0.12, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.25);
+      } catch (e) {}
+    }
+
+    document.getElementById("themeBtn").addEventListener("click", (e) => {
+      const html = document.documentElement;
+      const isDark = html.getAttribute("data-theme") === "dark";
+      html.setAttribute("data-theme", isDark ? "light" : "dark");
+      e.target.textContent = isDark ? "다크 모드" : "라이트 모드";
+    });
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        const tabId = btn.dataset.tab;
+        document.getElementById("tab-" + tabId).classList.add("active");
+        if (tabId === "heatmap") renderTreemap();
+        if (tabId === "supply") loadSupply(activeSupplyMarket);
+        if (tabId === "allstocks" && !allStocksData.loaded) loadAllStocks(false);
+        if (tabId === "scalping") renderScalping();
+      });
+    });
+
+    function processScalpDeltas(stocks) {
+      const minDeltaRate = parseFloat(document.getElementById("scalpDeltaRate").value || "0.5");
+      const minDeltaAmt = parseFloat(document.getElementById("scalpDeltaAmt").value || "10");
+      const exclEtf = document.getElementById("scalpExcludeEtf").checked;
+      const nowTime = new Date().toLocaleTimeString("ko-KR", { hour12: false });
+
+      tickCount++;
+      let newlyTriggered = false;
+      const nextMap = {};
+
+      scalpItems = stocks.map(s => {
+        const prev = prevStockMap[s.code];
+        const deltaRate = prev ? +(s.change - prev.change).toFixed(2) : 0;
+        const deltaAmt = prev ? +(s.amount - prev.amount).toFixed(1) : 0;
+
+        nextMap[s.code] = { price: s.price, change: s.change, amount: s.amount };
+
+        const isRateSurge = prev && deltaRate >= minDeltaRate;
+        const isAmtSurge = prev && deltaAmt >= minDeltaAmt;
+        const isViNear = s.change >= 9.0 && s.change < 25.0;
+        const isUpperNear = s.change >= 25.0;
+
+        const signals = [];
+        if (isRateSurge) signals.push("순간급등");
+        if (isAmtSurge) signals.push("수급폭증");
+        if (isUpperNear) signals.push("상한가근접");
+        else if (isViNear) signals.push("VI근접");
+
+        if ((isRateSurge || isAmtSurge) && (!exclEtf || !s.isEtf)) {
+          newlyTriggered = true;
+          signalLogs.unshift({
+            time: nowTime,
+            code: s.code,
+            name: s.name,
+            price: s.price,
+            change: s.change,
+            deltaRate,
+            deltaAmt,
+            tags: signals.filter(t => t === "순간급등" || t === "수급폭증")
+          });
+        }
+
+        return { ...s, deltaRate, deltaAmt, signals, isHot: isRateSurge || isAmtSurge };
+      });
+
+      prevStockMap = nextMap;
+      if (signalLogs.length > 40) signalLogs = signalLogs.slice(0, 40);
+
+      if (newlyTriggered && soundEnabled) {
+        playAlertBeep();
+      }
+
+      const statusEl = document.getElementById("scalpTickStatus");
+      if (tickCount <= 1) {
+        statusEl.textContent = "기준 시세 저장 완료 · 다음 갱신(12초 후)부터 순간 변동 포착 시작";
+      } else {
+        statusEl.textContent = `감시 중 (누적 ${tickCount}회 비교 · 최근 ${nowTime})`;
+      }
+    }
+
+    function renderScalping() {
+      const exclEtf = document.getElementById("scalpExcludeEtf").checked;
+      const onlySignals = document.getElementById("scalpOnlySignals").checked;
+
+      // 시그널 로그 렌더링
+      const logEl = document.getElementById("signalLog");
+      if (signalLogs.length > 0) {
+        logEl.innerHTML = signalLogs.map(item => `
+          <div class="signal-item" onclick="openStockModal('${item.code}')">
+            <div>
+              <span class="stock-meta" style="margin-right:8px;">[${item.time}]</span>
+              <strong>${item.name}</strong>
+              ${item.tags.map(t => `<span class="badge badge-surge" style="margin-left:4px;">${t}</span>`).join("")}
+            </div>
+            <div style="font-variant-numeric:tabular-nums;">
+              <span>${fmtNum(item.price)}원</span>
+              <span class="up" style="font-weight:700; margin-left:6px;">${fmtRate(item.change)}</span>
+              <span class="stock-meta" style="margin-left:8px;">Δ${fmtRate(item.deltaRate)} / +${fmtNum(item.deltaAmt)}억</span>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      let list = scalpItems.filter(s => {
+        if (exclEtf && s.isEtf) return false;
+        if (onlySignals && s.signals.length === 0) return false;
+        return true;
+      });
+
+      // 포착 종목 우선 -> 순간 등락률 -> 순간 유입 -> 누적 거래대금 순
+      list.sort((a, b) => {
+        if (b.isHot !== a.isHot) return (b.isHot ? 1 : 0) - (a.isHot ? 1 : 0);
+        if (b.deltaRate !== a.deltaRate) return b.deltaRate - a.deltaRate;
+        if (b.deltaAmt !== a.deltaAmt) return b.deltaAmt - a.deltaAmt;
+        return b.amount - a.amount;
+      });
+
+      document.getElementById("scalpBody").innerHTML = list.slice(0, 60).map((s, idx) => `
+        <tr class="clickable ${s.isHot ? 'surge-row' : ''}" onclick="openStockModal('${s.code}')">
+          <td>${idx + 1}</td>
+          <td style="font-weight:700;">${s.name} <span class="stock-meta">${s.code}</span></td>
+          <td>${s.sector}</td>
+          <td style="font-weight:700;">${fmtNum(s.price)}원</td>
+          <td class="${s.change >= 0 ? 'up' : 'down'}" style="font-weight:700;">${fmtRate(s.change)}</td>
+          <td class="${s.deltaRate > 0 ? 'up' : (s.deltaRate < 0 ? 'down' : 'stock-meta')}" style="font-weight:700;">
+            ${s.deltaRate === 0 ? '-' : fmtRate(s.deltaRate)}
+          </td>
+          <td class="${s.deltaAmt > 0 ? 'up' : 'stock-meta'}" style="font-weight:700;">
+            ${s.deltaAmt > 0 ? '+' + fmtNum(s.deltaAmt) + '억' : '-'}
+          </td>
+          <td>${fmtNum(Math.round(s.amount))}억</td>
+          <td>
+            ${s.signals.map(sig => {
+              if (sig === "상한가근접") return '<span class="badge badge-hot">상한가근접</span>';
+              if (sig === "VI근접") return '<span class="badge badge-vi">VI근접</span>';
+              return `<span class="badge badge-surge">${sig}</span>`;
+            }).join(" ") || '<span class="stock-meta">-</span>'}
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="9" style="text-align:center; padding:24px; color:var(--muted);">조건에 맞는 종목이 없습니다.</td></tr>`;
+    }
+
+    async function loadSnapshot() {
+      const badge = document.getElementById("modeBadge");
+      try {
+        const res = await fetch("/api/snapshot");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        snapshot = data;
+
+        badge.textContent = data.ok ? "네이버증권 실시간 연동 중 (12초)" : "데이터 수신 대기";
+        badge.classList.toggle("err", !data.ok);
+        document.getElementById("lastUpdated").textContent = "최근 갱신: " + (data.updatedAt || "-");
+
+        const timeStr = new Date().toLocaleTimeString("ko-KR", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        if (data.kospi && data.kospi.price > 0) {
+          kospiHistory.labels.push(timeStr);
+          kospiHistory.data.push(data.kospi.price);
+          if (kospiHistory.labels.length > 30) { kospiHistory.labels.shift(); kospiHistory.data.shift(); }
+        }
+        if (data.kosdaq && data.kosdaq.price > 0) {
+          kosdaqHistory.labels.push(timeStr);
+          kosdaqHistory.data.push(data.kosdaq.price);
+          if (kosdaqHistory.labels.length > 30) { kosdaqHistory.labels.shift(); kosdaqHistory.data.shift(); }
+        }
+
+        processScalpDeltas(data.stocks || []);
+        renderAll();
+      } catch (err) {
+        badge.textContent = "연결 오류 (서버 실행 확인)";
+        badge.classList.add("err");
+      }
+    }
+
+    async function loadAllStocks(force = false) {
+      if (allStocksData.loading) return;
+      allStocksData.loading = true;
+      const tbody = document.getElementById("allStocksBody");
+      const btn = document.getElementById("allRefreshBtn");
+      btn.disabled = true;
+      btn.textContent = "불러오는 중...";
+      if (!allStocksData.loaded) {
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:30px; color:var(--muted);">코스피·코스닥 전체 종목을 네이버증권에서 불러오는 중입니다 (약 2~4초 소요)...</td></tr>`;
+      }
+      try {
+        const res = await fetch(`/api/all-stocks?force=${force ? 1 : 0}`);
+        const data = await res.json();
+        if (data.ok) {
+          allStocksData = {
+            loaded: true,
+            loading: false,
+            stocks: data.stocks || [],
+            kospiCount: data.kospiCount || 0,
+            kosdaqCount: data.kosdaqCount || 0,
+            updatedAt: data.updatedAt || "-"
+          };
+          document.getElementById("allUpdatedAt").textContent = "갱신: " + allStocksData.updatedAt;
+          allCurrentPage = 1;
+          renderAllStocks();
+        } else {
+          tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:30px; color:var(--warn);">전종목 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</td></tr>`;
+        }
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:30px; color:var(--warn);">서버 연결 오류가 발생했습니다.</td></tr>`;
+      } finally {
+        allStocksData.loading = false;
+        btn.disabled = false;
+        btn.textContent = "전종목 새로고침";
+      }
+    }
+
+    function renderAllStocks() {
+      if (!allStocksData.loaded) return;
+      const trend = document.getElementById("allTrendFilter").value;
+      const sortBy = document.getElementById("allSort").value;
+      const q = document.getElementById("allSearch").value.trim().toLowerCase();
+
+      let list = allStocksData.stocks.filter(s => {
+        if (allMarketFilter !== "ALL" && s.market !== allMarketFilter) return false;
+        if (trend === "UP" && s.change <= 0) return false;
+        if (trend === "UP4" && s.change < 4) return false;
+        if (trend === "DOWN" && s.change >= 0) return false;
+        if (q && !s.name.toLowerCase().includes(q) && !s.code.includes(q)) return false;
+        return true;
+      });
+
+      if (sortBy === "cap") list.sort((a, b) => b.marketCap - a.marketCap);
+      else if (sortBy === "amount") list.sort((a, b) => b.amount - a.amount);
+      else if (sortBy === "up") list.sort((a, b) => b.change - a.change);
+      else if (sortBy === "down") list.sort((a, b) => a.change - b.change);
+      else if (sortBy === "volume") list.sort((a, b) => b.volume - a.volume);
+      else if (sortBy === "name") list.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+
+      const totalFiltered = list.length;
+      const totalPages = Math.max(1, Math.ceil(totalFiltered / ALL_PAGE_SIZE));
+      if (allCurrentPage > totalPages) allCurrentPage = totalPages;
+
+      const start = (allCurrentPage - 1) * ALL_PAGE_SIZE;
+      const pageItems = list.slice(start, start + ALL_PAGE_SIZE);
+
+      document.getElementById("allSummary").textContent =
+        `전체 ${fmtNum(allStocksData.stocks.length)}종목 (코스피 ${fmtNum(allStocksData.kospiCount)} · 코스닥 ${fmtNum(allStocksData.kosdaqCount)}) 중 ${fmtNum(totalFiltered)}개 표시`;
+
+      document.getElementById("allStocksBody").innerHTML = pageItems.map((s, idx) => `
+        <tr class="clickable" onclick="openStockModal('${s.code}')">
+          <td>${start + idx + 1}</td>
+          <td style="font-weight:700;">
+            ${s.name}
+            <span class="stock-meta">${s.code}</span>
+            ${s.change >= 25 ? '<span class="badge badge-hot">상한가근접</span>' : ''}
+          </td>
+          <td><span class="badge badge-mkt">${s.market}</span></td>
+          <td style="font-weight:700;">${fmtNum(s.price)}원</td>
+          <td class="${s.diff > 0 ? 'up' : (s.diff < 0 ? 'down' : '')}">${s.diff > 0 ? '▲' : (s.diff < 0 ? '▼' : '')} ${fmtNum(Math.abs(s.diff || 0))}</td>
+          <td class="${s.change > 0 ? 'up' : (s.change < 0 ? 'down' : '')}" style="font-weight:700;">${fmtRate(s.change)}</td>
+          <td>${s.amount > 0 ? fmtNum(Math.round(s.amount)) + '억' : '-'}</td>
+          <td>${fmtNum(s.volume)}</td>
+          <td>${s.marketCapText || '-'}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="9" style="text-align:center; padding:24px; color:var(--muted);">검색 조건에 맞는 종목이 없습니다.</td></tr>`;
+
+      document.getElementById("allPageInfo").textContent = `${allCurrentPage} / ${totalPages} 페이지 (페이지당 ${ALL_PAGE_SIZE}개)`;
+      document.getElementById("allPrevBtn").disabled = allCurrentPage <= 1;
+      document.getElementById("allNextBtn").disabled = allCurrentPage >= totalPages;
+    }
+
+    async function loadSupply(market) {
+      try {
+        const res = await fetch(`/api/supply?market=${market}`);
+        const data = await res.json();
+        renderSupply(data.rows || [], market);
+      } catch (e) { console.error(e); }
+    }
+
+    function renderThemes() {
+      const strip = document.getElementById("themeStrip");
+      if (!snapshot.themes || snapshot.themes.length === 0) {
+        strip.innerHTML = `<span class="stock-meta">테마 정보를 불러오는 중...</span>`;
+        return;
+      }
+      strip.innerHTML = snapshot.themes.map(t => `
+        <a class="theme-pill" href="${t.url}" target="_blank" rel="noopener noreferrer">
+          <strong>${t.name}</strong>
+          <span class="${t.rate >= 0 ? 'up' : 'down'}" style="font-weight:800;">${fmtRate(t.rate)}</span>
+          <span class="stock-meta">${(t.leaders || []).join(", ")}</span>
+        </a>
+      `).join("");
+    }
+
+    function renderSectors() {
+      const only4 = document.getElementById("filter4Pct").checked;
+      const groups = {};
+      (snapshot.stocks || []).filter(s => !s.isEtf).forEach(s => {
+        if (only4 && s.change < 4) return;
+        if (!groups[s.sector]) groups[s.sector] = { name: s.sector, totalAmt: 0, avgRate: 0, items: [] };
+        groups[s.sector].items.push(s);
+        groups[s.sector].totalAmt += s.amount;
+      });
+      const list = Object.values(groups).map(g => {
+        g.avgRate = g.items.reduce((a, b) => a + b.change, 0) / g.items.length;
+        g.items.sort((a, b) => b.amount - a.amount);
+        return g;
+      });
+      list.sort((a, b) => sectorSort === "amount" ? b.totalAmt - a.totalAmt : b.avgRate - a.avgRate);
+
+      document.getElementById("sectorGrid").innerHTML = list.map(g => `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <span class="card-title">${g.name}</span>
+              <span class="stock-meta" style="margin-left:6px;">${fmtNum(Math.round(g.totalAmt))}억</span>
+            </div>
+            <span class="badge ${g.avgRate >= 0 ? 'badge-up' : 'badge-down'}">${fmtRate(g.avgRate)}</span>
+          </div>
+          ${g.items.slice(0, 6).map((st, idx) => `
+            <div class="stock-row" onclick="openStockModal('${st.code}')">
+              <div>
+                <div class="stock-name">
+                  ${st.name}
+                  ${idx === 0 ? '<span class="badge badge-up">대장</span>' : ''}
+                  ${st.change >= 25 ? '<span class="badge badge-hot">상한가근접</span>' : (st.change >= 10 ? '<span class="badge badge-vi">강세</span>' : '')}
+                </div>
+                <div class="stock-meta">${st.code} · ${st.market} · ${fmtNum(Math.round(st.amount))}억</div>
+              </div>
+              <div class="stock-nums">
+                <div style="font-weight:700;">${fmtNum(st.price)}원</div>
+                <div class="${st.change >= 0 ? 'up' : 'down'}" style="font-weight:700; font-size:13px;">${fmtRate(st.change)}</div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `).join("") || `<div class="card">조건에 맞는 종목이 없습니다.</div>`;
+    }
+
+    function renderMarket() {
+      const kp = snapshot.kospi || {};
+      const kq = snapshot.kosdaq || {};
+      if (kp.price) {
+        document.getElementById("kospiVal").textContent = fmtNum(kp.price.toFixed(2));
+        const rEl = document.getElementById("kospiRate");
+        rEl.textContent = `${kp.diff >= 0 ? '▲' : '▼'} ${Math.abs(kp.diff).toFixed(2)} (${fmtRate(kp.rate)})`;
+        rEl.className = kp.rate >= 0 ? "up" : "down";
+        document.getElementById("kospiStatus").textContent = kp.status === "OPEN" ? "장중" : (kp.status || "");
+      }
+      if (kq.price) {
+        document.getElementById("kosdaqVal").textContent = fmtNum(kq.price.toFixed(2));
+        const rEl = document.getElementById("kosdaqRate");
+        rEl.textContent = `${kq.diff >= 0 ? '▲' : '▼'} ${Math.abs(kq.diff).toFixed(2)} (${fmtRate(kq.rate)})`;
+        rEl.className = kq.rate >= 0 ? "up" : "down";
+        document.getElementById("kosdaqStatus").textContent = kq.status === "OPEN" ? "장중" : (kq.status || "");
+      }
+      document.getElementById("macroCards").innerHTML = (snapshot.macros || []).map(m => `
+        <div class="card">
+          <div class="stock-meta">${m.title}</div>
+          <div style="font-size:20px; font-weight:800; margin-top:4px;">${m.val}</div>
+          <div class="${m.chg >= 0 ? 'up' : 'down'}" style="font-size:13px; font-weight:700;">${fmtRate(m.chg)}</div>
+        </div>
+      `).join("");
+      const b = snapshot.breadth || { up: 0, steady: 0, down: 0 };
+      const tot = b.up + b.steady + b.down;
+      if (tot > 0) {
+        document.getElementById("breadthText").textContent = `상승 ${fmtNum(b.up)} · 보합 ${fmtNum(b.steady)} · 하락 ${fmtNum(b.down)}`;
+        document.getElementById("breadthBar").innerHTML = `
+          <div style="width:${(b.up/tot*100).toFixed(1)}%; background:var(--up);"></div>
+          <div style="width:${(b.steady/tot*100).toFixed(1)}%; background:var(--muted);"></div>
+          <div style="width:${(b.down/tot*100).toFixed(1)}%; background:var(--down);"></div>
+        `;
+      }
+      if (kospiChartObj) {
+        kospiChartObj.data.labels = kospiHistory.labels;
+        kospiChartObj.data.datasets[0].data = kospiHistory.data;
+        kospiChartObj.update("none");
+      }
+      if (kosdaqChartObj) {
+        kosdaqChartObj.data.labels = kosdaqHistory.labels;
+        kosdaqChartObj.data.datasets[0].data = kosdaqHistory.data;
+        kosdaqChartObj.update("none");
+      }
+    }
+
+    function renderTreemap() {
+      const container = document.getElementById("treemap");
+      if (!container || container.clientWidth === 0) return;
+      container.innerHTML = "";
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      const bySector = {};
+      (snapshot.stocks || []).filter(s => !s.isEtf && s.amount > 0).slice(0, 50).forEach(s => {
+        if (!bySector[s.sector]) bySector[s.sector] = [];
+        bySector[s.sector].push(s);
+      });
+      if (Object.keys(bySector).length === 0) return;
+
+      const rootData = {
+        name: "KRX",
+        children: Object.entries(bySector).map(([sec, arr]) => ({
+          name: sec,
+          children: arr.map(s => ({ ...s, value: Math.max(100, s.amount) }))
+        }))
+      };
+      const root = d3.hierarchy(rootData).sum(d => d.value).sort((a, b) => b.value - a.value);
+      d3.treemap().size([width, height]).paddingOuter(4).paddingTop(20).paddingInner(2)(root);
+      const svg = d3.select("#treemap").append("svg").attr("width", width).attr("height", height);
+
+      svg.selectAll("g.sec").data(root.children).enter().append("g").each(function(d) {
+        d3.select(this).append("rect")
+          .attr("x", d.x0).attr("y", d.y0).attr("width", Math.max(0, d.x1 - d.x0)).attr("height", Math.max(0, d.y1 - d.y0))
+          .attr("fill", "#1e293b").attr("stroke", "#0f172a");
+        d3.select(this).append("text")
+          .attr("x", d.x0 + 6).attr("y", d.y0 + 14)
+          .attr("fill", "#cbd5e1").attr("font-size", "11px").attr("font-weight", "700")
+          .text(d.data.name);
+      });
+      function colorForRate(r) {
+        if (r >= 6) return "#dc2626";
+        if (r >= 2) return "#ef4444";
+        if (r > 0) return "#f87171";
+        if (r === 0) return "#475569";
+        if (r > -2) return "#60a5fa";
+        return "#2563eb";
+      }
+      const leaves = svg.selectAll("g.leaf").data(root.leaves()).enter().append("g")
+        .style("cursor", "pointer").on("click", (_, d) => openStockModal(d.data.code));
+      leaves.append("rect")
+        .attr("x", d => d.x0).attr("y", d => d.y0)
+        .attr("width", d => Math.max(0, d.x1 - d.x0)).attr("height", d => Math.max(0, d.y1 - d.y0))
+        .attr("fill", d => colorForRate(d.data.change)).attr("rx", 3);
+      leaves.append("text")
+        .attr("x", d => d.x0 + 6).attr("y", d => d.y0 + 18)
+        .attr("fill", "#fff").attr("font-size", "12px").attr("font-weight", "700")
+        .text(d => (d.x1 - d.x0 > 55 && d.y1 - d.y0 > 30) ? d.data.name : "");
+      leaves.append("text")
+        .attr("x", d => d.x0 + 6).attr("y", d => d.y0 + 34)
+        .attr("fill", "rgba(255,255,255,0.9)").attr("font-size", "11px")
+        .text(d => (d.x1 - d.x0 > 55 && d.y1 - d.y0 > 44) ? fmtRate(d.data.change) : "");
+
+      const secRank = Object.entries(bySector).map(([sec, arr]) => ({
+        sec, avg: arr.reduce((a, b) => a + b.change, 0) / arr.length
+      })).sort((a, b) => b.avg - a.avg);
+      document.getElementById("heatmapSectorRank").innerHTML = secRank.map((s, i) => `
+        <div class="stock-row">
+          <span class="stock-name">${i + 1}. ${s.sec}</span>
+          <span class="${s.avg >= 0 ? 'up' : 'down'}" style="font-weight:700;">${fmtRate(s.avg)}</span>
+        </div>
+      `).join("");
+    }
+
+    function renderSupply(rows, market) {
+      document.getElementById("supplyTableBody").innerHTML = rows.map(r => `
+        <tr>
+          <td>${r.date}</td>
+          <td>${market}</td>
+          <td class="${r.personal >= 0 ? 'up' : 'down'}">${r.personal > 0 ? '+' : ''}${fmtNum(r.personal)}</td>
+          <td class="${r.foreign >= 0 ? 'up' : 'down'}">${r.foreign > 0 ? '+' : ''}${fmtNum(r.foreign)}</td>
+          <td class="${r.institution >= 0 ? 'up' : 'down'}">${r.institution > 0 ? '+' : ''}${fmtNum(r.institution)}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="5" style="text-align:center;">수급 데이터를 불러오는 중...</td></tr>`;
+
+      const rev = [...rows].reverse();
+      if (supplyChartObj) {
+        supplyChartObj.data.labels = rev.map(r => r.date);
+        supplyChartObj.data.datasets[0].data = rev.map(r => r.foreign);
+        supplyChartObj.data.datasets[1].data = rev.map(r => r.institution);
+        supplyChartObj.data.datasets[2].data = rev.map(r => r.personal);
+        supplyChartObj.update();
+      }
+    }
+
+    function renderRanking() {
+      const mkt = document.getElementById("rankMarket").value;
+      const incEtf = document.getElementById("includeEtf").checked;
+      const q = document.getElementById("rankSearch").value.trim().toLowerCase();
+
+      let list = (snapshot.stocks || []).filter(s => {
+        if (mkt !== "ALL" && s.market !== mkt) return false;
+        if (!incEtf && s.isEtf) return false;
+        if (q && !s.name.toLowerCase().includes(q) && !s.code.includes(q)) return false;
+        return true;
+      });
+      if (rankType === "amount") list.sort((a, b) => b.amount - a.amount);
+      else if (rankType === "up") list.sort((a, b) => b.change - a.change);
+      else list.sort((a, b) => a.change - b.change);
+
+      document.getElementById("rankingBody").innerHTML = list.slice(0, 60).map((s, idx) => `
+        <tr class="clickable" onclick="openStockModal('${s.code}')">
+          <td>${idx + 1}</td>
+          <td style="font-weight:700;">${s.name} <span class="stock-meta">${s.code}</span></td>
+          <td>${s.market}</td>
+          <td>${s.sector}</td>
+          <td>${fmtNum(s.price)}원</td>
+          <td class="${s.change >= 0 ? 'up' : 'down'}" style="font-weight:700;">${fmtRate(s.change)}</td>
+          <td>${fmtNum(Math.round(s.amount))}억</td>
+          <td>${s.change >= 25 ? '<span class="badge badge-hot">상한가근접</span>' : (s.change >= 10 ? '<span class="badge badge-vi">강세</span>' : '<span class="stock-meta">-</span>')}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderCalendar() {
+      const now = new Date();
+      const y = now.getFullYear(), m = now.getMonth();
+      document.getElementById("calMonthTitle").textContent = `${y}년 ${m + 1}월 증시 캘린더`;
+      const firstDay = new Date(y, m, 1).getDay();
+      const lastDate = new Date(y, m + 1, 0).getDate();
+      const key = `mr_naver_cal_${y}_${m + 1}`;
+      const notes = JSON.parse(localStorage.getItem(key) || "{}");
+      const days = ["일", "월", "화", "수", "목", "금", "토"];
+      let html = days.map(d => `<div style="text-align:center; font-size:12px; font-weight:700; color:var(--muted); padding:4px;">${d}</div>`).join("");
+      for (let i = 0; i < firstDay; i++) html += `<div></div>`;
+      for (let d = 1; d <= lastDate; d++) {
+        html += `
+          <div class="cal-cell" onclick="editCalNote('${key}', ${m + 1}, ${d})">
+            <div class="cal-day">${d}일</div>
+            ${notes[d] ? `<div class="cal-note">★ ${notes[d]}</div>` : ""}
+          </div>
+        `;
+      }
+      document.getElementById("calGrid").innerHTML = html;
+    }
+    window.editCalNote = function(key, month, day) {
+      const notes = JSON.parse(localStorage.getItem(key) || "{}");
+      const val = prompt(`${month}월 ${day}일 주도섹터/일정 메모 (비우면 삭제):`, notes[day] || "");
+      if (val === null) return;
+      if (val.trim() === "") delete notes[day];
+      else notes[day] = val.trim();
+      localStorage.setItem(key, JSON.stringify(notes));
+      renderCalendar();
+    };
+
+    window.openStockModal = function(code) {
+      const s = (allStocksData.stocks || []).find(x => x.code === code) || (snapshot.stocks || []).find(x => x.code === code);
+      if (!s) return;
+      document.getElementById("mName").textContent = s.name;
+      document.getElementById("mMeta").textContent = `${s.code} · ${s.market} · ${s.sector}`;
+      document.getElementById("mPrice").textContent = `${fmtNum(s.price)}원`;
+      const chgEl = document.getElementById("mChange");
+      chgEl.textContent = fmtRate(s.change);
+      chgEl.className = s.change >= 0 ? "up" : "down";
+      document.getElementById("mDetails").innerHTML = `
+        <div>• 누적 거래대금: <strong>${s.amount > 0 ? fmtNum(Math.round(s.amount)) + '억원' : '-'}</strong></div>
+        <div>• 누적 거래량: <strong>${fmtNum(s.volume)}주</strong></div>
+        ${s.marketCapText && s.marketCapText !== '-' ? `<div>• 시가총액: <strong>${s.marketCapText}</strong></div>` : ''}
+      `;
+      document.getElementById("mNaverLink").href = `https://finance.naver.com/item/main.naver?code=${s.code}`;
+      document.getElementById("stockModal").classList.add("open");
+    };
+    document.getElementById("closeModal").addEventListener("click", () => {
+      document.getElementById("stockModal").classList.remove("open");
+    });
+
+    function initCharts() {
+      const lineOpts = { plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } } } };
+      kospiChartObj = new Chart(document.getElementById("kospiChart"), {
+        type: "line",
+        data: { labels: [], datasets: [{ data: [], borderColor: "#f04452", tension: 0.25, fill: true, backgroundColor: "rgba(240,68,82,0.1)" }] },
+        options: lineOpts
+      });
+      kosdaqChartObj = new Chart(document.getElementById("kosdaqChart"), {
+        type: "line",
+        data: { labels: [], datasets: [{ data: [], borderColor: "#f04452", tension: 0.25, fill: true, backgroundColor: "rgba(240,68,82,0.1)" }] },
+        options: lineOpts
+      });
+      supplyChartObj = new Chart(document.getElementById("supplyChart"), {
+        type: "bar",
+        data: {
+          labels: [],
+          datasets: [
+            { label: "외국인", data: [], backgroundColor: "#f04452" },
+            { label: "기관", data: [], backgroundColor: "#f59e0b" },
+            { label: "개인", data: [], backgroundColor: "#3182f6" }
+          ]
+        }
+      });
+    }
+
+    // 기존 이벤트
+    document.getElementById("filter4Pct").addEventListener("change", renderSectors);
+    document.getElementById("sortSectorAmt").addEventListener("click", (e) => {
+      sectorSort = "amount";
+      e.target.classList.add("active");
+      document.getElementById("sortSectorRate").classList.remove("active");
+      renderSectors();
+    });
+    document.getElementById("sortSectorRate").addEventListener("click", (e) => {
+      sectorSort = "rate";
+      e.target.classList.add("active");
+      document.getElementById("sortSectorAmt").classList.remove("active");
+      renderSectors();
+    });
+    document.querySelectorAll("[data-ranktype]").forEach(b => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("[data-ranktype]").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        rankType = b.dataset.ranktype;
+        renderRanking();
+      });
+    });
+    document.querySelectorAll("[data-sup]").forEach(b => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("[data-sup]").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        activeSupplyMarket = b.dataset.sup;
+        loadSupply(activeSupplyMarket);
+      });
+    });
+    document.getElementById("rankMarket").addEventListener("change", renderRanking);
+    document.getElementById("includeEtf").addEventListener("change", renderRanking);
+    document.getElementById("rankSearch").addEventListener("input", renderRanking);
+    document.getElementById("refreshBtn").addEventListener("click", loadSnapshot);
+
+    // 07. 전체종목 이벤트
+    document.querySelectorAll("[data-allmkt]").forEach(b => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("[data-allmkt]").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        allMarketFilter = b.dataset.allmkt;
+        allCurrentPage = 1;
+        renderAllStocks();
+      });
+    });
+    document.getElementById("allTrendFilter").addEventListener("change", () => { allCurrentPage = 1; renderAllStocks(); });
+    document.getElementById("allSort").addEventListener("change", () => { allCurrentPage = 1; renderAllStocks(); });
+    document.getElementById("allSearch").addEventListener("input", () => { allCurrentPage = 1; renderAllStocks(); });
+    document.getElementById("allRefreshBtn").addEventListener("click", () => loadAllStocks(true));
+    document.getElementById("allPrevBtn").addEventListener("click", () => {
+      if (allCurrentPage > 1) { allCurrentPage--; renderAllStocks(); window.scrollTo(0, 0); }
+    });
+    document.getElementById("allNextBtn").addEventListener("click", () => {
+      allCurrentPage++; renderAllStocks(); window.scrollTo(0, 0);
+    });
+
+    // 08. 스캘핑 레이더 이벤트
+    document.getElementById("scalpDeltaRate").addEventListener("change", renderScalping);
+    document.getElementById("scalpDeltaAmt").addEventListener("change", renderScalping);
+    document.getElementById("scalpExcludeEtf").addEventListener("change", renderScalping);
+    document.getElementById("scalpOnlySignals").addEventListener("change", renderScalping);
+    document.getElementById("soundToggleBtn").addEventListener("click", (e) => {
+      soundEnabled = !soundEnabled;
+      e.target.textContent = soundEnabled ? "🔔 소리 알림 켜짐" : "🔕 소리 알림 꺼짐";
+      e.target.classList.toggle("warn-active", soundEnabled);
+      if (soundEnabled) playAlertBeep();
+    });
+    document.getElementById("soundTestBtn").addEventListener("click", playAlertBeep);
+    document.getElementById("clearSignalsBtn").addEventListener("click", () => {
+      signalLogs = [];
+      document.getElementById("signalLog").innerHTML = `<div class="stock-meta" style="padding:8px 0;">로그를 비웠습니다. 다음 포착 시그널을 대기 중입니다.</div>`;
+    });
+
+    function renderAll() {
+      renderThemes();
+      renderSectors();
+      renderMarket();
+      renderRanking();
+      renderScalping();
+      if (document.getElementById("tab-heatmap").classList.contains("active")) renderTreemap();
+    }
+
+    initCharts();
+    renderCalendar();
+    loadSnapshot();
+    loadSupply(activeSupplyMarket);
+    setInterval(loadSnapshot, 12000);
+  </script>
+</body>
+</html>
